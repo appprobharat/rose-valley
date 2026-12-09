@@ -77,7 +77,7 @@ class AttendancePdfPage extends StatelessWidget {
                     crossAxisAlignment: pw.CrossAxisAlignment.start,
                     children: [
                       pw.Text(
-                        "CBF PUBLIC SCHOOL",
+                        "Rose Valley Public School",
                         style: pw.TextStyle(
                           color: PdfColors.white,
                           fontSize: 22,

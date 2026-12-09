@@ -108,7 +108,7 @@ class BusHeaderCard extends StatelessWidget {
                     SizedBox(height: 3),
 
                     Text(
-                      "Patna ➜ CBF Public School",
+                      "Patna ➜ Rose Valley Public School",
                       style: TextStyle(color: Colors.white70, fontSize: 12),
                     ),
                   ],

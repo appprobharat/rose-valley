@@ -1,4 +1,5 @@
 // import 'package:rose_valley/bus_tracking/bus_tracking.dart';
+import 'package:rose_valley/bus_tracking/bus_tracking.dart';
 import 'package:rose_valley/homework/holiday/stu_holiday_homework.dart';
 import 'package:rose_valley/login_page.dart';
 import 'package:flutter/material.dart';
@@ -264,12 +265,12 @@ class LeftSidebarMenu extends StatelessWidget {
                 MaterialPageRoute(builder: (_) => const TimeTablePage()),
               );
             }),
-            // sidebarTile(context, Icons.bus_alert, 'Bus Tracking', () {
-            //   Navigator.push(
-            //     context,
-            //     MaterialPageRoute(builder: (_) => ParentBusTrackingPage()),
-            //   );
-            // }),
+            sidebarTile(context, Icons.bus_alert, 'Bus Tracking', () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => ParentBusTrackingPage()),
+              );
+            }),
             sidebarTile(context, Icons.calendar_month, 'Calendar', () {
               Navigator.push(
                 context,

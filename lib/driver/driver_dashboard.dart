@@ -1,10 +1,12 @@
-// Premium Driver Dashboard (Starter Template)
-// Replace dummy data with your APIs later.
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 
 import 'package:rose_valley/api_service.dart';
 import 'package:rose_valley/driver/driver_sidebar.dart';
-import 'package:flutter/material.dart';
-import 'package:geolocator/geolocator.dart';
+import 'package:rose_valley/driver/students.dart';
+import 'package:rose_valley/driver/route_detail.dart';
 
 class DriverDashboard extends StatefulWidget {
   const DriverDashboard({super.key});
@@ -14,452 +16,577 @@ class DriverDashboard extends StatefulWidget {
 }
 
 class _DriverDashboardState extends State<DriverDashboard> {
-  @override
-  void initState() {
-    super.initState();
+  bool tripStarted = false;
+  bool gpsEnabled = false;
+  bool isStartingTrip = false;
 
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _requestLocationPermission();
-    });
+  double currentSpeed = 0;
+  Position? currentPosition;
+
+  StreamSubscription<Position>? positionSubscription;
+
+  // Temporary demo values. Replace with API data later.
+  int pickedStudents = 32;
+  int totalStudents = 42;
+
+  static const Color bgColor = Color(0xffF4F7FC);
+  static const Color textColor = Color(0xff172B4D);
+  static const Color mutedColor = Color(0xff718096);
+  static const Color greenColor = Color(0xff16A36A);
+
+  @override
+  void dispose() {
+    positionSubscription?.cancel();
+    super.dispose();
   }
 
-  Future<void> _requestLocationPermission() async {
-    bool serviceEnabled;
-    LocationPermission permission;
+  // --------------------------------------------------
+  // LOCATION PERMISSION
+  // --------------------------------------------------
 
-    // Check GPS
-    serviceEnabled = await Geolocator.isLocationServiceEnabled();
+  Future<bool> _checkLocationPermission() async {
+    bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
 
     if (!serviceEnabled) {
-      if (!mounted) return;
+      if (!mounted) return false;
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Please turn on GPS to continue")),
-      );
-
+      _showMessage("Please turn on your GPS.");
       await Geolocator.openLocationSettings();
-      return;
+      return false;
     }
 
-    // Check permission
-    permission = await Geolocator.checkPermission();
+    LocationPermission permission = await Geolocator.checkPermission();
 
     if (permission == LocationPermission.denied) {
       permission = await Geolocator.requestPermission();
     }
 
-    // User denied
     if (permission == LocationPermission.denied) {
-      if (!mounted) return;
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Location permission is required")),
-      );
-      return;
+      if (mounted) {
+        _showMessage("Location permission is required to start the trip.");
+      }
+      return false;
     }
 
-    // Permanently denied
     if (permission == LocationPermission.deniedForever) {
-      if (!mounted) return;
+      if (!mounted) return false;
 
-      showDialog(
+      final openSettings = await showDialog<bool>(
         context: context,
-        builder: (context) => AlertDialog(
+        builder: (dialogContext) => AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+          ),
           title: const Text("Location Permission"),
           content: const Text(
-            "Please allow location permission from app settings.",
+            "Please allow location permission from app settings to start bus tracking.",
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(context),
+              onPressed: () => Navigator.pop(dialogContext, false),
               child: const Text("Cancel"),
             ),
             ElevatedButton(
-              onPressed: () {
-                Navigator.pop(context);
-                Geolocator.openAppSettings();
-              },
+              onPressed: () => Navigator.pop(dialogContext, true),
               child: const Text("Open Settings"),
             ),
           ],
         ),
       );
 
-      return;
+      if (openSettings == true) {
+        await Geolocator.openAppSettings();
+      }
+
+      return false;
     }
 
-    // Permission granted
-    _getDriverLocation();
+    return true;
   }
 
-  Future<void> _getDriverLocation() async {
+  // --------------------------------------------------
+  // START LOCATION TRACKING
+  // --------------------------------------------------
+
+  Future<void> _startLocationTracking() async {
+    await positionSubscription?.cancel();
+
+    positionSubscription =
+        Geolocator.getPositionStream(
+          locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.high,
+            distanceFilter: 10,
+          ),
+        ).listen(
+          (Position position) {
+            if (!mounted) return;
+
+            setState(() {
+              currentPosition = position;
+              currentSpeed = (position.speed * 3.6).clamp(0, 200).toDouble();
+              gpsEnabled = true;
+            });
+
+            debugPrint("Driver Latitude: ${position.latitude}");
+            debugPrint("Driver Longitude: ${position.longitude}");
+            debugPrint("Driver Speed: $currentSpeed km/h");
+
+            // TODO: Send latitude and longitude to Laravel API.
+          },
+          onError: (error) {
+            debugPrint("GPS Stream Error: $error");
+
+            if (mounted) {
+              setState(() {
+                gpsEnabled = false;
+              });
+            }
+          },
+        );
+  }
+
+  // --------------------------------------------------
+  // START TRIP
+  // --------------------------------------------------
+
+  Future<void> _startTrip() async {
+    if (isStartingTrip || tripStarted) return;
+
+    setState(() => isStartingTrip = true);
+
     try {
-      Position position = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.high,
+      final permissionGranted = await _checkLocationPermission();
+
+      if (!permissionGranted) return;
+
+      await _startLocationTracking();
+
+      if (!mounted) return;
+
+      setState(() {
+        tripStarted = true;
+        gpsEnabled = false;
+        currentSpeed = 0;
+      });
+
+      _showMessage("Trip started. GPS tracking is active.");
+    } catch (e) {
+      debugPrint("Start Trip Error: $e");
+
+      if (mounted) {
+        _showMessage("Unable to start trip. Please try again.");
+      }
+    } finally {
+      if (mounted) {
+        setState(() => isStartingTrip = false);
+      }
+    }
+  }
+
+  // --------------------------------------------------
+  // END TRIP
+  // --------------------------------------------------
+
+  Future<void> _endTrip() async {
+    await positionSubscription?.cancel();
+    positionSubscription = null;
+
+    if (!mounted) return;
+
+    setState(() {
+      tripStarted = false;
+      gpsEnabled = false;
+      currentSpeed = 0;
+      currentPosition = null;
+    });
+
+    _showMessage("Trip ended. GPS tracking stopped.");
+  }
+
+  Future<void> _confirmEndTrip() async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: const Text("End Trip?"),
+        content: const Text(
+          "Are you sure you want to end this trip? Bus location tracking will stop.",
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text("Continue Trip"),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.red,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text("End Trip"),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm == true) {
+      await _endTrip();
+    }
+  }
+
+  void _showMessage(String message) {
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 2),
         ),
       );
-
-      print("Driver Latitude : ${position.latitude}");
-      print("Driver Longitude: ${position.longitude}");
-
-      // Later API call:
-      // await updateDriverLocation(
-      //   position.latitude,
-      //   position.longitude,
-      // );
-    } catch (e) {
-      print("Location Error: $e");
-    }
   }
 
-  bool tripStarted = false;
+  void _openStudents() {
+    Navigator.push(context, MaterialPageRoute(builder: (_) => StudentsPage()));
+  }
+
+  void _openRoute() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => RouteDetailsPage()),
+    );
+  }
+
+  // --------------------------------------------------
+  // MAIN UI
+  // --------------------------------------------------
 
   @override
   Widget build(BuildContext context) {
+    final remainingStudents = totalStudents - pickedStudents;
+    final progress = totalStudents == 0
+        ? 0.0
+        : (pickedStudents / totalStudents).clamp(0.0, 1.0);
+
     return Scaffold(
-      backgroundColor: const Color(0xffF4F7FC),
+      backgroundColor: bgColor,
       drawer: const DriverSidebar(),
+
       appBar: AppBar(
+        backgroundColor: AppColors.primary,
         elevation: 0,
-        backgroundColor: const Color(0xff2563EB),
-        title: const Text(
-          "Driver Dashboard",
-          style: TextStyle(color: Colors.white),
-        ),
-        iconTheme: IconThemeData(color: Colors.white),
-        centerTitle: true,
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(22),
-                gradient: LinearGradient(
-                  colors: [
-                    AppColors.primary,
-                    AppColors.primary.withOpacity(.82),
-                  ],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: AppColors.primary.withOpacity(.28),
-                    blurRadius: 16,
-                    offset: const Offset(0, 8),
-                  ),
-                ],
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(2.5),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      shape: BoxShape.circle,
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withOpacity(.12),
-                          blurRadius: 8,
-                        ),
-                      ],
-                    ),
-                    child: const CircleAvatar(
-                      radius: 26,
-                      backgroundColor: Colors.white,
-                      child: Icon(
-                        Icons.person,
-                        size: 28,
-                        color: AppColors.primary,
-                      ),
-                    ),
-                  ),
-
-                  const SizedBox(width: 14),
-
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Text(
-                          "Rajesh Kumar",
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 17,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-
-                        const SizedBox(height: 4),
-
-                        Row(
-                          children: [
-                            const Icon(
-                              Icons.directions_bus_rounded,
-                              color: Colors.white70,
-                              size: 15,
-                            ),
-                            const SizedBox(width: 4),
-                            Expanded(
-                              child: Text(
-                                "BUS-01 • Patna → School",
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: Colors.white.withOpacity(.9),
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(.18),
-                      borderRadius: BorderRadius.circular(30),
-                      border: Border.all(color: Colors.white24),
-                    ),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.circle, color: Colors.greenAccent, size: 10),
-                        SizedBox(width: 5),
-                        Text(
-                          "ONLINE",
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: .4,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 20),
-            Row(
-              children: const [
-                Expanded(child: _StatusCard(Icons.gps_fixed, "GPS", "ON")),
-                SizedBox(width: 8),
-
-                Expanded(child: _StatusCard(Icons.speed, "Speed", "38")),
-                SizedBox(width: 8),
-
-                Expanded(child: _StatusCard(Icons.people, "Students", "42")),
-                SizedBox(width: 8),
-
-                Expanded(child: _StatusCard(Icons.route, "Route", "12")),
-              ],
-            ),
-            const SizedBox(height: 20),
-            const CurrentTripCard(),
-            const SizedBox(height: 16),
-
-            const TodayTimingCard(),
-            const SizedBox(height: 16),
-
-            const StudentPickupCard(),
-            SizedBox(
-              width: double.infinity,
-              height: 56,
-              child: ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: tripStarted
-                      ? Colors.red
-                      : const Color(0xff2563EB),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(18),
-                  ),
-                ),
-                onPressed: () {
-                  setState(() {
-                    tripStarted = !tripStarted;
-                  });
-                },
-                icon: Icon(
-                  tripStarted ? Icons.stop_circle : Icons.play_circle_fill,
-                  color: Colors.white,
-                ),
-                label: Text(
-                  tripStarted ? "END TRIP" : "START TRIP",
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 16,
-                    color: Colors.white,
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 20),
-
-            const SizedBox(height: 20),
-
-            const _SummaryCard(),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _StatusCard extends StatelessWidget {
-  final IconData icon;
-  final String title;
-  final String value;
-
-  const _StatusCard(this.icon, this.title, this.value);
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.grey.shade200),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(.04),
-            blurRadius: 8,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          CircleAvatar(
-            radius: 16,
-            backgroundColor: AppColors.primary.withOpacity(.10),
-            child: Icon(icon, size: 16, color: AppColors.primary),
-          ),
-          const SizedBox(height: 5),
-          Text(
-            value,
-            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
-          ),
-          Text(
-            title,
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 10, color: Colors.grey.shade600),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SummaryCard extends StatelessWidget {
-  const _SummaryCard();
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-      child: const Padding(
-        padding: EdgeInsets.all(18),
-        child: Column(
+        centerTitle: false,
+        iconTheme: const IconThemeData(color: Colors.white),
+        title: const Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              "Today's Summary",
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              "Driver Dashboard",
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+              ),
             ),
-            SizedBox(height: 12),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [Text("Trips"), Text("2")],
-            ),
-            SizedBox(height: 8),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [Text("Distance"), Text("38 km")],
-            ),
-            SizedBox(height: 8),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [Text("Last Sync"), Text("10:42 AM")],
+            SizedBox(height: 2),
+            Text(
+              "Manage your daily trip",
+              style: TextStyle(
+                color: Colors.white70,
+                fontSize: 11,
+                fontWeight: FontWeight.w400,
+              ),
             ),
           ],
         ),
       ),
-    );
-  }
-}
 
-class CurrentTripCard extends StatelessWidget {
-  const CurrentTripCard({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(.05),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(14, 14, 14, 18),
         children: [
-          const Row(
+          // DRIVER PROFILE
+          _buildDriverHeader(),
+
+          const SizedBox(height: 14),
+
+          // STATUS
+          Row(
             children: [
-              Icon(Icons.directions_bus, color: AppColors.primary),
-              SizedBox(width: 8),
-              Text(
-                "Current Trip",
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              Expanded(
+                child: _buildStatusCard(
+                  icon: Icons.gps_fixed_rounded,
+                  title: "GPS STATUS",
+                  value: !tripStarted
+                      ? "Standby"
+                      : gpsEnabled
+                      ? "Connected"
+                      : "Searching",
+                  color: !tripStarted
+                      ? Colors.orange
+                      : gpsEnabled
+                      ? greenColor
+                      : Colors.orange,
+                ),
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: _buildStatusCard(
+                  icon: Icons.speed_rounded,
+                  title: "SPEED",
+                  value: "${currentSpeed.toStringAsFixed(0)} km/h",
+                  color: AppColors.primary,
+                ),
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: _buildStatusCard(
+                  icon: Icons.groups_rounded,
+                  title: "STUDENTS",
+                  value: "$totalStudents",
+                  color: const Color(0xff8B5CF6),
+                ),
               ),
             ],
           ),
+
+          const SizedBox(height: 16),
+
+          // ROUTE CARD
+          _buildRouteCard(),
+
           const SizedBox(height: 14),
 
-          _tripRow(Icons.route, "Route", "Patna → School"),
-          _tripRow(Icons.location_on, "Next Stop", "Kankarbagh"),
-          _tripRow(Icons.access_time, "ETA", "08:35 AM"),
+          // QUICK ACTIONS
+          _buildSectionHeading("Quick Actions", "Easy access"),
 
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
+
+          Row(
+            children: [
+              Expanded(
+                child: _buildActionButton(
+                  icon: Icons.groups_rounded,
+                  title: "Students",
+                  subtitle: "View & pickup",
+                  color: const Color(0xff2563EB),
+                  onTap: _openStudents,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _buildActionButton(
+                  icon: Icons.route_rounded,
+                  title: "Route Details",
+                  subtitle: "Stops & timing",
+                  color: const Color(0xff0D9488),
+                  onTap: _openRoute,
+                ),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 14),
+
+          // PICKUP PROGRESS
+          _buildPickupCard(
+            progress: progress,
+            remainingStudents: remainingStudents,
+          ),
+
+          const SizedBox(height: 14),
+
+          // GPS INFORMATION
+          _buildGpsInfoCard(),
+
+          const SizedBox(height: 10),
+        ],
+      ),
+
+      // FIXED START / END BUTTON
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withOpacity(.07),
+                blurRadius: 14,
+                offset: const Offset(0, -4),
+              ),
+            ],
+          ),
+          child: SizedBox(
+            height: 55,
+            child: ElevatedButton(
+              onPressed: isStartingTrip
+                  ? null
+                  : tripStarted
+                  ? _confirmEndTrip
+                  : _startTrip,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: tripStarted
+                    ? const Color(0xffDC3545)
+                    : AppColors.primary,
+                disabledBackgroundColor: Colors.grey.shade400,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(15),
+                ),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  if (isStartingTrip) ...[
+                    const SizedBox(
+                      height: 20,
+                      width: 20,
+                      child: CircularProgressIndicator(
+                        color: Colors.white,
+                        strokeWidth: 2.5,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    const Text(
+                      "STARTING TRIP...",
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ] else ...[
+                    Icon(
+                      tripStarted
+                          ? Icons.stop_circle_rounded
+                          : Icons.play_circle_fill_rounded,
+                      size: 25,
+                    ),
+                    const SizedBox(width: 9),
+                    Text(
+                      tripStarted ? "END TRIP" : "START TRIP",
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: .5,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  // --------------------------------------------------
+  // DRIVER HEADER
+  // --------------------------------------------------
+
+  Widget _buildDriverHeader() {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20),
+        gradient: LinearGradient(
+          colors: [AppColors.primary, AppColors.primary.withOpacity(.82)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.primary.withOpacity(.20),
+            blurRadius: 14,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(2),
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              shape: BoxShape.circle,
+            ),
+            child: const CircleAvatar(
+              radius: 26,
+              backgroundColor: Color(0xffEAF0FF),
+              child: Icon(
+                Icons.person_rounded,
+                color: Color(0xff2454A6),
+                size: 30,
+              ),
+            ),
+          ),
+
+          const SizedBox(width: 12),
+
+          const Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  "Welcome, Driver",
+                  style: TextStyle(color: Colors.white70, fontSize: 11),
+                ),
+                SizedBox(height: 3),
+                Text(
+                  "Vishal Raj",
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                SizedBox(height: 4),
+                Row(
+                  children: [
+                    Icon(
+                      Icons.directions_bus_rounded,
+                      color: Colors.white70,
+                      size: 14,
+                    ),
+                    SizedBox(width: 5),
+                    Text(
+                      "BUS-01  •  Morning Route",
+                      style: TextStyle(color: Colors.white70, fontSize: 11),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
 
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
             decoration: BoxDecoration(
-              color: Colors.green.withOpacity(.12),
-              borderRadius: BorderRadius.circular(20),
+              color: Colors.white.withOpacity(.16),
+              borderRadius: BorderRadius.circular(30),
+              border: Border.all(color: Colors.white24),
             ),
-            child: const Row(
+            child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.circle, color: Colors.green, size: 10),
-                SizedBox(width: 6),
+                Icon(
+                  Icons.circle,
+                  color: tripStarted ? Colors.greenAccent : Colors.orangeAccent,
+                  size: 8,
+                ),
+                const SizedBox(width: 5),
                 Text(
-                  "Running",
-                  style: TextStyle(
-                    color: Colors.green,
-                    fontWeight: FontWeight.w600,
+                  tripStarted ? "ON TRIP" : "READY",
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w800,
                   ),
                 ),
               ],
@@ -470,160 +597,464 @@ class CurrentTripCard extends StatelessWidget {
     );
   }
 
-  Widget _tripRow(IconData icon, String title, String value) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Row(
-        children: [
-          Icon(icon, size: 18, color: AppColors.primary),
-          const SizedBox(width: 10),
-          Expanded(child: Text(title)),
-          Text(value, style: const TextStyle(fontWeight: FontWeight.w600)),
-        ],
-      ),
-    );
-  }
-}
+  // --------------------------------------------------
+  // STATUS CARD
+  // --------------------------------------------------
 
-class TodayTimingCard extends StatelessWidget {
-  const TodayTimingCard({super.key});
-
-  @override
-  Widget build(BuildContext context) {
+  Widget _buildStatusCard({
+    required IconData icon,
+    required String title,
+    required String value,
+    required Color color,
+  }) {
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 12),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        boxShadow: [
-          BoxShadow(color: Colors.black.withOpacity(.05), blurRadius: 10),
-        ],
+        borderRadius: BorderRadius.circular(15),
+        border: Border.all(color: const Color(0xffE8EDF5)),
       ),
       child: Column(
-        children: const [
-          Row(
-            children: [
-              Icon(Icons.schedule, color: AppColors.primary),
-              SizedBox(width: 8),
-              Text(
-                "Today's Timing",
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-              ),
-            ],
-          ),
-          SizedBox(height: 14),
-
-          _TimingRow("Start Time", "07:20 AM"),
-          Divider(),
-          _TimingRow("Current Time", "08:05 AM"),
-          Divider(),
-          _TimingRow("Expected End", "09:10 AM"),
-        ],
-      ),
-    );
-  }
-}
-
-class _TimingRow extends StatelessWidget {
-  final String title;
-  final String value;
-
-  const _TimingRow(this.title, this.value);
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(title),
-          Text(value, style: const TextStyle(fontWeight: FontWeight.bold)),
+          Icon(icon, color: color, size: 21),
+          const SizedBox(height: 7),
+          Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: textColor,
+              fontSize: 12,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: 3),
+          Text(
+            title,
+            maxLines: 1,
+            style: const TextStyle(
+              color: mutedColor,
+              fontSize: 9,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
         ],
       ),
     );
   }
-}
 
-class StudentPickupCard extends StatelessWidget {
-  const StudentPickupCard({super.key});
+  // --------------------------------------------------
+  // ROUTE CARD
+  // --------------------------------------------------
 
-  @override
-  Widget build(BuildContext context) {
-    const picked = 32;
-    const total = 42;
-
+  Widget _buildRouteCard() {
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(15),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(18),
-        boxShadow: [
-          BoxShadow(color: Colors.black.withOpacity(.05), blurRadius: 10),
-        ],
+        border: Border.all(color: const Color(0xffE8EDF5)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Row(
+          Row(
             children: [
-              Icon(Icons.groups, color: AppColors.primary),
-              SizedBox(width: 8),
-              Text(
-                "Today's Pickup",
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              const Icon(
+                Icons.alt_route_rounded,
+                color: AppColors.primary,
+                size: 20,
+              ),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  "Assigned Route",
+                  style: TextStyle(
+                    color: textColor,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                decoration: BoxDecoration(
+                  color: tripStarted
+                      ? const Color(0xffE7F8EF)
+                      : const Color(0xffFFF4E5),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  tripStarted ? "IN PROGRESS" : "NOT STARTED",
+                  style: TextStyle(
+                    color: tripStarted ? greenColor : const Color(0xffC47A13),
+                    fontSize: 9,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
               ),
             ],
           ),
 
-          const SizedBox(height: 16),
-
-          LinearProgressIndicator(
-            value: picked / total,
-            minHeight: 8,
-            borderRadius: BorderRadius.circular(20),
-            backgroundColor: Colors.grey.shade200,
-            color: AppColors.primary,
-          ),
-
-          const SizedBox(height: 16),
+          const SizedBox(height: 18),
 
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
-            children: const [
-              _PickupItem("Picked", "32", Colors.green),
-              _PickupItem("Remaining", "10", Colors.orange),
-              _PickupItem("Total", "42", AppColors.primary),
+            children: [
+              Column(
+                children: [
+                  const Icon(
+                    Icons.radio_button_checked,
+                    color: greenColor,
+                    size: 19,
+                  ),
+                  Container(height: 28, width: 2, color: Colors.grey.shade300),
+                  const Icon(
+                    Icons.location_on_rounded,
+                    color: AppColors.primary,
+                    size: 21,
+                  ),
+                ],
+              ),
+              const SizedBox(width: 12),
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      "Patna",
+                      style: TextStyle(
+                        color: textColor,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    SizedBox(height: 3),
+                    Text(
+                      "Starting Point",
+                      style: TextStyle(color: mutedColor, fontSize: 10),
+                    ),
+                    SizedBox(height: 17),
+                    Text(
+                      "Rose Valley Public School",
+                      style: TextStyle(
+                        color: textColor,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    SizedBox(height: 3),
+                    Text(
+                      "Destination",
+                      style: TextStyle(color: mutedColor, fontSize: 10),
+                    ),
+                  ],
+                ),
+              ),
+              const Icon(
+                Icons.directions_bus_filled_rounded,
+                color: AppColors.primary,
+                size: 30,
+              ),
+            ],
+          ),
+
+          if (tripStarted) ...[
+            const SizedBox(height: 12),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: const Color(0xffF1F5FF),
+                borderRadius: BorderRadius.circular(11),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.near_me_rounded,
+                    color: AppColors.primary,
+                    size: 17,
+                  ),
+                  const SizedBox(width: 7),
+                  const Expanded(
+                    child: Text(
+                      "GPS tracking is active",
+                      style: TextStyle(
+                        color: AppColors.primary,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    gpsEnabled ? "Live" : "Waiting",
+                    style: TextStyle(
+                      color: gpsEnabled ? greenColor : Colors.orange,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  // --------------------------------------------------
+  // SECTION HEADING
+  // --------------------------------------------------
+
+  Widget _buildSectionHeading(String title, String subtitle) {
+    return Row(
+      children: [
+        Text(
+          title,
+          style: const TextStyle(
+            color: textColor,
+            fontSize: 15,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        const Spacer(),
+        Text(subtitle, style: const TextStyle(color: mutedColor, fontSize: 10)),
+      ],
+    );
+  }
+
+  // --------------------------------------------------
+  // QUICK ACTION BUTTON
+  // --------------------------------------------------
+
+  Widget _buildActionButton({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required Color color,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(15),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(15),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(15),
+            border: Border.all(color: const Color(0xffE8EDF5)),
+          ),
+          child: Row(
+            children: [
+              Container(
+                height: 40,
+                width: 40,
+                decoration: BoxDecoration(
+                  color: color.withOpacity(.10),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(icon, color: color, size: 22),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: textColor,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: mutedColor, fontSize: 9),
+                    ),
+                  ],
+                ),
+              ),
+              const Icon(
+                Icons.chevron_right_rounded,
+                color: mutedColor,
+                size: 19,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  // --------------------------------------------------
+  // PICKUP PROGRESS
+  // --------------------------------------------------
+
+  Widget _buildPickupCard({
+    required double progress,
+    required int remainingStudents,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(15),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(17),
+        border: Border.all(color: const Color(0xffE8EDF5)),
+      ),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.groups_rounded,
+                color: AppColors.primary,
+                size: 20,
+              ),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  "Student Pickup",
+                  style: TextStyle(
+                    color: textColor,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              Text(
+                "${(progress * 100).toStringAsFixed(0)}%",
+                style: const TextStyle(
+                  color: AppColors.primary,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 13),
+
+          ClipRRect(
+            borderRadius: BorderRadius.circular(20),
+            child: LinearProgressIndicator(
+              value: progress,
+              minHeight: 9,
+              backgroundColor: const Color(0xffE9EEF5),
+              color: greenColor,
+            ),
+          ),
+
+          const SizedBox(height: 13),
+
+          Row(
+            children: [
+              Expanded(
+                child: _pickupCount("Picked", pickedStudents, greenColor),
+              ),
+              Expanded(
+                child: _pickupCount(
+                  "Remaining",
+                  remainingStudents,
+                  Colors.orange,
+                ),
+              ),
+              Expanded(
+                child: _pickupCount("Total", totalStudents, AppColors.primary),
+              ),
             ],
           ),
         ],
       ),
     );
   }
-}
 
-class _PickupItem extends StatelessWidget {
-  final String title;
-  final String value;
-  final Color color;
-
-  const _PickupItem(this.title, this.value, this.color);
-
-  @override
-  Widget build(BuildContext context) {
+  Widget _pickupCount(String title, int value, Color color) {
     return Column(
       children: [
         Text(
-          value,
+          value.toString(),
           style: TextStyle(
-            fontSize: 22,
-            fontWeight: FontWeight.bold,
             color: color,
+            fontSize: 19,
+            fontWeight: FontWeight.w800,
           ),
         ),
-        const SizedBox(height: 4),
-        Text(title),
+        const SizedBox(height: 3),
+        Text(
+          title,
+          style: const TextStyle(
+            color: mutedColor,
+            fontSize: 10,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
       ],
+    );
+  }
+
+  // --------------------------------------------------
+  // GPS INFORMATION
+  // --------------------------------------------------
+
+  Widget _buildGpsInfoCard() {
+    return Container(
+      padding: const EdgeInsets.all(13),
+      decoration: BoxDecoration(
+        color: const Color(0xffEAF2FF),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.location_searching_rounded,
+            color: AppColors.primary,
+            size: 21,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  tripStarted
+                      ? gpsEnabled
+                            ? "Location is updating"
+                            : "Waiting for GPS signal"
+                      : "GPS is ready for your trip",
+                  style: const TextStyle(
+                    color: textColor,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  currentPosition == null
+                      ? "Location will appear after tracking starts."
+                      : "Lat: ${currentPosition!.latitude.toStringAsFixed(5)}, "
+                            "Lng: ${currentPosition!.longitude.toStringAsFixed(5)}",
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: mutedColor, fontSize: 9),
+                ),
+              ],
+            ),
+          ),
+          Icon(
+            gpsEnabled ? Icons.check_circle : Icons.info_outline,
+            color: gpsEnabled ? greenColor : AppColors.primary,
+            size: 20,
+          ),
+        ],
+      ),
     );
   }
 }

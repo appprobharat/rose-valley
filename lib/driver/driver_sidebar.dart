@@ -10,72 +10,102 @@ class DriverSidebar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Drawer(
-      backgroundColor: const Color(0xffF5F7FB),
+      width: 285,
+      backgroundColor: const Color(0xffF8FAFD),
+      elevation: 8,
       child: SafeArea(
         child: Column(
           children: [
-            /// HEADER
+            // HEADER
             Container(
-              margin: const EdgeInsets.all(16),
-              padding: const EdgeInsets.all(18),
+              margin: const EdgeInsets.fromLTRB(14, 14, 14, 18),
+              padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [AppColors.primary, AppColors.primary],
+                gradient: LinearGradient(
+                  colors: [
+                    AppColors.primary,
+                    AppColors.primary.withOpacity(.85),
+                  ],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
                 ),
-                borderRadius: BorderRadius.circular(22),
+                borderRadius: BorderRadius.circular(18),
+                boxShadow: [
+                  BoxShadow(
+                    color: AppColors.primary.withOpacity(.20),
+                    blurRadius: 12,
+                    offset: const Offset(0, 5),
+                  ),
+                ],
               ),
               child: Row(
                 children: [
                   Container(
-                    padding: const EdgeInsets.all(3),
-                    decoration: BoxDecoration(
+                    padding: const EdgeInsets.all(2.5),
+                    decoration: const BoxDecoration(
                       color: Colors.white,
-                      borderRadius: BorderRadius.circular(40),
+                      shape: BoxShape.circle,
                     ),
                     child: const CircleAvatar(
-                      radius: 28,
-                      backgroundColor: Colors.white,
-                      child: Icon(Icons.person, size: 30),
+                      radius: 25,
+                      backgroundColor: Color(0xffEAF0FF),
+                      child: Icon(
+                        Icons.person_rounded,
+                        size: 29,
+                        color: AppColors.primary,
+                      ),
                     ),
                   ),
-
-                  const SizedBox(width: 15),
-
+                  const SizedBox(width: 12),
                   const Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
                           "Rajesh Kumar",
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             color: Colors.white,
-                            fontSize: 17,
-                            fontWeight: FontWeight.bold,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
-
-                        SizedBox(height: 4),
-
+                        SizedBox(height: 3),
                         Text(
                           "Bus Driver",
-                          style: TextStyle(color: Colors.white70),
+                          style: TextStyle(color: Colors.white70, fontSize: 12),
                         ),
-
                         SizedBox(height: 8),
-
                         Row(
                           children: [
                             Icon(
-                              Icons.directions_bus,
+                              Icons.directions_bus_rounded,
                               color: Colors.white,
-                              size: 16,
+                              size: 15,
                             ),
-
                             SizedBox(width: 5),
-
                             Text(
                               "BUS-01",
-                              style: TextStyle(color: Colors.white),
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            SizedBox(width: 8),
+                            Icon(
+                              Icons.circle,
+                              color: Colors.greenAccent,
+                              size: 8,
+                            ),
+                            SizedBox(width: 4),
+                            Text(
+                              "Active",
+                              style: TextStyle(
+                                color: Colors.white70,
+                                fontSize: 11,
+                              ),
                             ),
                           ],
                         ),
@@ -86,14 +116,40 @@ class DriverSidebar extends StatelessWidget {
               ),
             ),
 
+            // MENU TITLE
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 20),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  "MAIN MENU",
+                  style: TextStyle(
+                    color: Colors.grey,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1,
+                  ),
+                ),
+              ),
+            ),
+
+            const SizedBox(height: 8),
+
             Expanded(
               child: ListView(
-                padding: EdgeInsets.zero,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
                 children: [
-                  menu(Icons.dashboard, "Dashboard", () {}),
+                  menu(
+                    context,
+                    Icons.dashboard_rounded,
+                    "Dashboard",
+                    () => Navigator.pop(context),
+                    selected: true,
+                  ),
 
                   menu(
-                    Icons.alt_route,
+                    context,
+                    Icons.alt_route_rounded,
                     "Route Details",
                     () => Navigator.push(
                       context,
@@ -104,7 +160,8 @@ class DriverSidebar extends StatelessWidget {
                   ),
 
                   menu(
-                    Icons.groups,
+                    context,
+                    Icons.groups_rounded,
                     "Students",
                     () => Navigator.push(
                       context,
@@ -113,7 +170,8 @@ class DriverSidebar extends StatelessWidget {
                   ),
 
                   menu(
-                    Icons.directions_bus,
+                    context,
+                    Icons.directions_bus_rounded,
                     "Bus Information",
                     () => Navigator.push(
                       context,
@@ -123,20 +181,41 @@ class DriverSidebar extends StatelessWidget {
                     ),
                   ),
 
-                  menu(Icons.history, "Trip History", () {}),
+                  menu(context, Icons.history_rounded, "Trip History", () {
+                    Navigator.pop(context);
+                  }),
 
-                  const Divider(height: 25),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 10),
+                    child: Divider(height: 1),
+                  ),
 
-                  menu(Icons.logout, "Logout", () {}, color: Colors.red),
+                  menu(context, Icons.logout_rounded, "Logout", () {
+                    Navigator.pop(context);
+                  }, isLogout: true),
                 ],
               ),
             ),
 
-            const Padding(
-              padding: EdgeInsets.only(bottom: 15),
-              child: Text(
-                "Version 1.0.0",
-                style: TextStyle(color: Colors.grey, fontSize: 12),
+            // FOOTER
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(vertical: 13),
+              decoration: BoxDecoration(
+                border: Border(top: BorderSide(color: Colors.grey.shade200)),
+              ),
+              child: const Column(
+                children: [
+                  Text(
+                    "Rose Valley Transport",
+                    style: TextStyle(
+                      color: AppColors.primary,
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 1.2,
+                    ),
+                  ),
+                ],
               ),
             ),
           ],
@@ -146,29 +225,77 @@ class DriverSidebar extends StatelessWidget {
   }
 
   Widget menu(
+    BuildContext context,
     IconData icon,
     String title,
     VoidCallback onTap, {
-    Color color = Colors.black87,
+    bool selected = false,
+    bool isLogout = false,
   }) {
-    return ListTile(
-      leading: CircleAvatar(
-        radius: 20,
-        backgroundColor: AppColors.primary.withOpacity(.10),
-        child: Icon(
-          icon,
-          color: color == Colors.red ? Colors.red : AppColors.primary,
+    final Color iconColor = isLogout
+        ? Colors.red
+        : selected
+        ? AppColors.primary
+        : Colors.blueGrey.shade600;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 5),
+      child: Material(
+        color: selected
+            ? AppColors.primary.withOpacity(.09)
+            : Colors.transparent,
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: onTap,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              border: selected
+                  ? Border.all(color: AppColors.primary.withOpacity(.12))
+                  : null,
+            ),
+            child: Row(
+              children: [
+                Icon(icon, size: 21, color: iconColor),
+                const SizedBox(width: 13),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: TextStyle(
+                      color: isLogout
+                          ? Colors.red
+                          : selected
+                          ? AppColors.primary
+                          : const Color(0xff334155),
+                      fontSize: 13,
+                      fontWeight: selected || isLogout
+                          ? FontWeight.w700
+                          : FontWeight.w500,
+                    ),
+                  ),
+                ),
+                if (selected)
+                  Container(
+                    width: 5,
+                    height: 20,
+                    decoration: BoxDecoration(
+                      color: AppColors.primary,
+                      borderRadius: BorderRadius.circular(5),
+                    ),
+                  )
+                else
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 19,
+                    color: Colors.grey.shade400,
+                  ),
+              ],
+            ),
+          ),
         ),
       ),
-
-      title: Text(
-        title,
-        style: TextStyle(color: color, fontWeight: FontWeight.w600),
-      ),
-
-      trailing: const Icon(Icons.arrow_forward_ios, size: 15),
-
-      onTap: onTap,
     );
   }
 }

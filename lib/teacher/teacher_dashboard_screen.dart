@@ -44,13 +44,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen>
   Map<String, dynamic> attendance = {};
   List<Map<String, dynamic>> homeworks = [];
   List<Map<String, dynamic>> todayPeriods = [];
-  final List<Map<String, dynamic>> todayAttendance = [
-    {'Class': 'VI', 'Present': 28, 'Total': 30},
-    {'Class': 'VII', 'Present': 32, 'Total': 32},
-    {'Class': 'VIII', 'Present': 31, 'Total': 32},
-    {'Class': 'IX', 'Present': 30, 'Total': 30},
-  ];
-  GestureTapCallback? get _onAddButtonTap => null;
+
   int getTodayDayCode() {
     switch (DateTime.now().weekday) {
       case DateTime.monday:
@@ -97,14 +91,14 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen>
   @override
   void initState() {
     super.initState();
-    _refreshDashboard(); // first time
+    _refreshDashboard(); 
   }
 
   Future<void> _refreshDashboard() async {
     if (!mounted) return;
 
     if (!isLoading) {
-      // back / refresh case
+    
       setState(() => isRefreshing = true);
     }
 
@@ -178,28 +172,61 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen>
   // ---------------- DASHBOARD DATA ----------------
   Future<void> fetchDashboardData() async {
     try {
+      debugPrint('========== DASHBOARD API START ==========');
+      debugPrint('API: /teacher/dashboard');
+
       final response = await ApiService.post(context, '/teacher/dashboard');
 
-      if (response == null) return;
+      if (response == null) {
+        debugPrint('ERROR: API response is NULL');
+        return;
+      }
 
-      final data = jsonDecode(response.body);
+      debugPrint('STATUS CODE: ${response.statusCode}');
+      debugPrint('RESPONSE BODY: ${response.body}');
 
-      if (!mounted) return;
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
 
-      setState(() {
-        students = data['students'] ?? 0;
-        complaints = data['complaints'] ?? 0;
-        payments = int.tryParse(data['payments'].toString()) ?? 0;
-        attendance = {
-          'present': data['attendances']?['present'] ?? 0,
-          'absent': data['attendances']?['absent'] ?? 0,
-          'leave': data['attendances']?['leave'] ?? 0,
-          'half_day': data['attendances']?['half_day'] ?? 0,
-          'working_days': data['attendances']?['working_days'] ?? 0,
-        };
-      });
-    } catch (_) {
-      // silent
+        debugPrint('========== DECODED DATA ==========');
+        debugPrint('Students: ${data['students']}');
+        debugPrint('Complaints: ${data['complaints']}');
+        debugPrint('Payments: ${data['payments']}');
+        debugPrint('Attendances: ${data['attendances']}');
+
+        if (!mounted) return;
+
+        setState(() {
+          students = int.tryParse(data['students']?.toString() ?? '0') ?? 0;
+
+          complaints = int.tryParse(data['complaints']?.toString() ?? '0') ?? 0;
+
+          payments = int.tryParse(data['payments']?.toString() ?? '0') ?? 0;
+
+          attendance = {
+            'present': data['attendances']?['present'] ?? 0,
+            'absent': data['attendances']?['absent'] ?? 0,
+            'leave': data['attendances']?['leave'] ?? 0,
+            'half_day': data['attendances']?['half_day'] ?? 0,
+            'working_days': data['attendances']?['working_days'] ?? 0,
+          };
+        });
+
+        debugPrint('========== FINAL DASHBOARD VALUES ==========');
+        debugPrint('Students: $students');
+        debugPrint('Complaints: $complaints');
+        debugPrint('Payments: $payments');
+        debugPrint('Attendance: $attendance');
+        debugPrint('========== DASHBOARD API SUCCESS ==========');
+      } else {
+        debugPrint('========== DASHBOARD API FAILED ==========');
+        debugPrint('Status: ${response.statusCode}');
+        debugPrint('Error Response: ${response.body}');
+      }
+    } catch (e, stackTrace) {
+      debugPrint('========== DASHBOARD API EXCEPTION ==========');
+      debugPrint('ERROR: $e');
+      debugPrint('STACK TRACE: $stackTrace');
     }
   }
 
@@ -298,7 +325,6 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen>
         iconTheme: const IconThemeData(color: Colors.white),
         scrolledUnderElevation: 0,
         backgroundColor: AppColors.primary,
-
         automaticallyImplyLeading: false,
         titleSpacing: 0,
 
@@ -467,7 +493,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen>
                     onRefresh: _refreshDashboard,
                     child: SingleChildScrollView(
                       physics: const AlwaysScrollableScrollPhysics(),
-                      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                      padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -607,7 +633,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen>
                                 icon: Icons.groups_rounded,
                                 color: const Color(0xFF2783E8),
                                 label: 'My Classes',
-                                value: '88',
+                                value: '${todayPeriods.length}',
                                 detail: 'No.of classes',
                                 onTap: () {
                                   Navigator.push(
@@ -624,7 +650,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen>
                                 icon: Icons.people_alt_rounded,
                                 color: const Color(0xFF10A987),
                                 label: 'Students',
-                                value: '88',
+                                value: '$students',
                                 detail: 'All students',
                                 onTap: () {
                                   Navigator.push(
@@ -641,8 +667,8 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen>
                                 icon: Icons.event_available_rounded,
                                 color: const Color(0xFFFFB52E),
                                 label: 'Attendance',
-                                value: '899',
-                                detail: 'Marked today',
+                                value: '${attendance['present'] ?? 0}',
+                                detail: 'Present today',
                                 onTap: () {
                                   Navigator.push(
                                     context,
@@ -798,9 +824,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen>
                                 child: SizedBox(
                                   height: 350,
                                   child: TodayAttendanceWidget(
-                                    attendance: todayAttendance
-                                        .take(4)
-                                        .toList(),
+                                    attendance: attendance,
                                     onMarkAll: () {
                                       Navigator.push(
                                         context,
@@ -1300,7 +1324,7 @@ class QuickAction extends StatelessWidget {
 }
 
 class TodayAttendanceWidget extends StatelessWidget {
-  final List<Map<String, dynamic>> attendance;
+  final Map<String, dynamic> attendance;
   final VoidCallback? onMarkAll;
 
   const TodayAttendanceWidget({
@@ -1311,156 +1335,128 @@ class TodayAttendanceWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final List<Color> colors = [
-      const Color(0xFF16B981),
-      const Color(0xFF2693F7),
-      const Color(0xFFFBB323),
-      const Color(0xFF9747FF),
+    int getValue(String key) {
+      return int.tryParse(attendance[key]?.toString() ?? '0') ?? 0;
+    }
+
+    final items = [
+      {
+        'title': 'Present',
+        'value': getValue('present'),
+        'color': const Color(0xFF16B981),
+        'icon': Icons.check_circle_rounded,
+      },
+      {
+        'title': 'Absent',
+        'value': getValue('absent'),
+        'color': const Color(0xFF2693F7),
+        'icon': Icons.cancel_rounded,
+      },
+      {
+        'title': 'Leave',
+        'value': getValue('leave'),
+        'color': const Color(0xFFFBB323),
+        'icon': Icons.event_busy_rounded,
+      },
+      {
+        'title': 'Half Day',
+        'value': getValue('half_day'),
+        'color': const Color(0xFF9747FF),
+        'icon': Icons.timelapse_rounded,
+      },
+      {
+        'title': 'Working Days',
+        'value': getValue('working_days'),
+        'color': const Color(0xFF0D9488),
+        'icon': Icons.calendar_month_rounded,
+      },
     ];
 
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 300),
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(12, 12, 12, 14),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(17),
-          border: Border.all(color: const Color(0xFFF0F3F8)),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const Expanded(
-                  child: Text(
-                    "Today's Attendance",
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(17),
+        border: Border.all(color: const Color(0xFFF0F3F8)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  "Today's Attendance",
+                  maxLines: 2,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFF172554),
+                  ),
+                ),
+              ),
+              if (onMarkAll != null)
+                InkWell(
+                  onTap: onMarkAll,
+                  child: const Text(
+                    'View',
                     style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w800,
-                      color: Color(0xFF172554),
+                      fontSize: 11,
+                      color: Color(0xFF1677F2),
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),
-                if (onMarkAll != null)
-                  InkWell(
-                    onTap: onMarkAll,
-                    borderRadius: BorderRadius.circular(6),
-                    child: const Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 3, vertical: 5),
-                      child: Text(
-                        'Mark All',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: Color(0xFF1677F2),
-                        ),
-                      ),
-                    ),
+            ],
+          ),
+
+          const SizedBox(height: 12),
+
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: items.map((item) {
+                final color = item['color'] as Color;
+                final value = item['value'] as int;
+
+                return Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 9,
                   ),
-              ],
-            ),
-            const SizedBox(height: 13),
-
-            if (attendance.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 20),
-                child: Center(
-                  child: Text(
-                    'No attendance data available',
-                    style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                  decoration: BoxDecoration(
+                    color: color.withOpacity(0.07),
+                    borderRadius: BorderRadius.circular(10),
                   ),
-                ),
-              )
-            else
-              ...List.generate(attendance.length, (index) {
-                final item = attendance[index];
-
-                final String className =
-                    (item['Class'] ?? item['class_name'] ?? 'Class').toString();
-
-                final int present =
-                    int.tryParse(
-                      (item['Present'] ?? item['present'] ?? 0).toString(),
-                    ) ??
-                    0;
-
-                final int total =
-                    int.tryParse(
-                      (item['Total'] ?? item['total'] ?? 0).toString(),
-                    ) ??
-                    0;
-
-                final double percentage = total > 0
-                    ? (present / total).clamp(0.0, 1.0)
-                    : 0.0;
-
-                final Color color = colors[index % colors.length];
-
-                return Padding(
-                  padding: EdgeInsets.only(
-                    bottom: index == attendance.length - 1 ? 0 : 15,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  child: Row(
                     children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              className.startsWith('Class ')
-                                  ? className
-                                  : 'Class $className',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w500,
-                                color: Color(0xFF172554),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            '$present/$total',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: Color(0xFF172554),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 7),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(20),
-                        child: LinearProgressIndicator(
-                          value: percentage,
-                          minHeight: 9,
-                          backgroundColor: const Color(0xFFE9EDF4),
-                          valueColor: AlwaysStoppedAnimation<Color>(color),
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Align(
-                        alignment: Alignment.centerRight,
+                      Icon(item['icon'] as IconData, color: color, size: 18),
+                      const SizedBox(width: 8),
+                      Expanded(
                         child: Text(
-                          '${(percentage * 100).round()}%',
+                          item['title'] as String,
                           style: const TextStyle(
                             fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: Color(0xFF10B981),
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFF334155),
                           ),
+                        ),
+                      ),
+                      Text(
+                        '$value',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                          color: color,
                         ),
                       ),
                     ],
                   ),
                 );
-              }),
-          ],
-        ),
+              }).toList(),
+            ),
+          ),
+        ],
       ),
     );
   }
